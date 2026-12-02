@@ -1,0 +1,14 @@
+{
+  "name": "Modus",
+  "short_name": "Modus",
+  "description": "Track your hormones, training, nutrition and hydration in one daily protocol.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0b0b",
+  "theme_color": "#0a0b0b",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
