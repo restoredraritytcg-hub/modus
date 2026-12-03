@@ -234,4 +234,32 @@ label.file{cursor:pointer;position:relative;overflow:hidden}
 .consent{display:flex;flex-direction:column;gap:10px;margin:14px 0 8px;color:var(--text)}
 .consent .ic{color:var(--green)}
 .sheet .consent p{color:var(--text);font-size:14.5px;line-height:1.45}
+/* ---- food search, serving picker, barcode panel (FatSecret) ---- */
+.foodbar{display:flex;gap:8px;align-items:center}
+.foodbar .inp{flex:1;min-width:0}
+.foodbar .btn{width:auto;flex:none;height:46px;padding:0 12px;margin:0}
+.fhint{margin:8px 2px 0;line-height:1.4}
+.lnk.inl{display:inline;padding:0;font-size:inherit}
+.fres{margin-top:8px;max-height:232px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0d0d0f}
+.frow{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:10px 12px}
+.frow+.frow{border-top:1px solid var(--line)}
+.frow:active{background:var(--surface2)}
+.fn{font-weight:600;font-size:14.5px}
+.fm{font-size:12.5px;color:var(--mut)}
+.ftag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);color:#b9bdbb;font-size:11px;font-weight:600;letter-spacing:.03em;vertical-align:1px}
+.fpick,.fbc{margin-top:10px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.fphead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.fphead .lnk{padding:0}
+.fmult{display:flex;gap:6px;align-items:center}
+.fmult .chip{flex:none;padding:9px 11px}
+.fmult .inp{flex:1;min-width:0;height:40px;text-align:right}
+.fsum{margin-top:10px;font-size:13px;color:#b9bdbb}
+.fattr{margin-top:8px;text-align:right;font-size:11.5px}
+.fs-attr{color:var(--mut);text-decoration:underline;text-underline-offset:2px}
+.fbcvid{display:block;width:100%;max-height:220px;margin:10px 0;border-radius:8px;background:#000;object-fit:cover}
+.fbcvid[hidden]{display:none}
+.fbcrow{display:flex;gap:8px;align-items:center;margin-top:10px}
+.fbcrow .inp{flex:1;min-width:0}
+.fbcrow .btn{width:auto;flex:none;padding:0 14px;margin:0}
+.fbcmsg{margin-top:8px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

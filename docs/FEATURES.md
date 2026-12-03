@@ -40,7 +40,7 @@ The ring is the average of the six tasks. A task counts as a full 1.0 when compl
 - **Track:** calorie ring, macro bars and the day's meals. Tick a meal to mark it eaten.
 - **Meals:** saved meals you can add with one tap.
 - **Macros:** adjust calorie, protein, carb and fat goals.
-- **Add meal:** search the built-in food reference to fill in macros, or type them yourself.
+- **Add meal:** search foods to fill in macros, or type them yourself. With the optional FatSecret proxy URL set (Profile → Preferences), search is live across groceries, restaurants and brands (tags like Chipotle or Kirkland), with a serving picker (1 cup, 100 g, 1 bowl…) and a 0.5×/1×/1.5×/2×/custom multiplier. A **Barcode** button scans with the browser's native `BarcodeDetector` when available and always offers manual UPC/EAN entry (converted to GTIN-13). Without a proxy, or offline, it falls back to the built-in 40 foods. FatSecret results show a "Powered by fatsecret" link. Setup: `proxy/README.md`.
 
 ## Hydration
 
@@ -56,7 +56,7 @@ Quick add 8, 16 or 24 oz, or log a custom amount. Each entry can be removed. Wit
 
 ## Profile
 
-Open it from the person icon on Today or from the menu. Sections: demographics (name, date of birth, biological sex, height, activity level), body composition (start/current/goal weight and body fat), daily targets (calories, macros, steps, water, sleep, cardio, training days per week), medical & protocol baseline (prescriber, clinic, goals, allergies, notes) and preferences (imperial/metric, default syringe, reminder toggles). Saving updates Today, Nutrition, Hydration, Training and Progress right away. Values are range-checked.
+Open it from the person icon on Today or from the menu. Sections: demographics (name, date of birth, biological sex, height, activity level), body composition (start/current/goal weight and body fat), daily targets (calories, macros, steps, water, sleep, cardio, training days per week), medical & protocol baseline (prescriber, clinic, goals, allergies, notes) and preferences (imperial/metric, default syringe, Nutrition API proxy URL, reminder toggles). Saving updates Today, Nutrition, Hydration, Training and Progress right away. Values are range-checked.
 
 ## Export and backup
 
