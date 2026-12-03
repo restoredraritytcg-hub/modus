@@ -12,7 +12,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 html,body{height:100%;margin:0}
 body{background:#020202;color:var(--text);font:400 15px/1.35 var(--body);display:flex;align-items:center;justify-content:center;overflow:hidden}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
-button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,label.file:focus-within{outline:2px solid var(--red);outline-offset:2px}
 #phone{position:relative;width:100%;height:100%;background:
     radial-gradient(120% 90% at 50% -10%, rgba(255,255,255,.05), transparent 60%),
     repeating-linear-gradient(135deg, rgba(255,255,255,.014) 0px, rgba(255,255,255,.014) 1px, transparent 1px, transparent 5px),
@@ -37,10 +37,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-of
 .hr{display:flex;justify-content:flex-end}
 .ib{width:42px;height:42px;display:grid;place-items:center;border-radius:10px;color:var(--text)}
 .ib:active{background:var(--surface2)}
-.seg{display:flex;border-bottom:1px solid var(--line);padding:0 8px}
-.seg button{flex:1;color:var(--mut);font:600 11.5px var(--body);letter-spacing:.12em;text-transform:uppercase;padding:12px 0;border-bottom:2px solid transparent;margin-bottom:-1px}
+.seg{display:flex;border-bottom:1px solid var(--line);padding:0 8px;overflow-x:auto;scrollbar-width:none}
+.seg::-webkit-scrollbar{display:none}
+.seg button{flex:1 0 auto;white-space:nowrap;color:var(--mut);font:600 11.5px var(--body);letter-spacing:.12em;text-transform:uppercase;padding:12px 8px;border-bottom:2px solid transparent;margin-bottom:-1px}
 .seg button.on{color:#fff;border-color:var(--red)}
-.topbar{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;height:52px;padding:0 6px;border-bottom:1px solid var(--line);box-shadow:inset 0 -1px 0 rgba(255,255,255,.03)}
+.topbar{display:grid;grid-template-columns:90px 1fr 90px;align-items:center;height:52px;padding:0 6px;border-bottom:1px solid var(--line);box-shadow:inset 0 -1px 0 rgba(255,255,255,.03)}
 .topbar .lg{justify-self:center}
 
 /* type helpers */
@@ -184,4 +185,53 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-of
 #splash .tag{font-size:15px;line-height:1.45;letter-spacing:.01em;color:#9a9fa2;text-align:center;max-width:270px;padding:0 12px}
 #splash .rl{width:64px;height:2px;background:var(--red)}
 .foot{margin:26px 0 0;text-align:center;font-size:11px;letter-spacing:.3em;color:#55555c}
+/* ---------- v3: mixer, vials, sites, bloodwork, profile ---------- */
+.grid2 .btn+.btn,.grid2>.btn{margin-top:0}
+.grid3>div,.grid2>div{min-width:0}
+.bc{padding:12px 14px;margin-bottom:12px}
+.bch{display:flex;gap:8px;align-items:center}
+.bcr{display:flex;gap:6px;align-items:center}
+.bcr .inp{flex:1;min-width:0}
+.bcr .chip{padding:9px 10px;flex:none}
+.warn{color:#c1666b;display:flex;gap:6px;align-items:flex-start;margin-top:8px}
+.warn.soft{color:var(--orange)}
+.warn .ic{flex:none;margin-top:2px}
+.banner{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:10px;border:1px solid #4a3d2c;background:rgba(169,138,99,.08);color:var(--orange)}
+.banner b{color:var(--text);font-size:14px;letter-spacing:.02em}
+.banner .ic{flex:none;margin-top:1px}
+.banner.ok{border-color:#33473a;background:rgba(124,153,133,.08);color:var(--green)}
+.vchk{display:flex;gap:10px;align-items:center;margin-top:10px;text-align:left;font-size:13.5px;color:var(--text)}
+.note{display:flex;gap:8px;align-items:flex-start;margin:14px 0 2px;padding:10px 12px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);font-size:13px;color:#b9bdbb}
+.note .ic{flex:none;margin-top:1px;color:var(--blue)}
+.vial{padding:14px;margin-bottom:12px}
+.vial.warnb{border-color:#4a3d2c}
+.vh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.vh>.ic{color:#a4a4ac;flex:none}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.pill{display:inline-block;font:600 10.5px var(--body);letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid;margin-top:3px;white-space:nowrap}
+.pill.big{font-size:11.5px;padding:5px 10px}
+.lrow{width:100%;align-items:center}
+.lrow.sel{background:var(--surface2)}
+.bmrow{display:flex;gap:10px;align-items:center;padding:6px 0}
+.bmrow label{flex:1;min-width:0;display:flex;flex-direction:column}
+.bmrow .inp{width:104px;flex:none;height:42px;text-align:right}
+select.inp{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#888d8a 50%),linear-gradient(135deg,#888d8a 50%,transparent 50%);background-position:calc(100% - 18px) 20px,calc(100% - 13px) 20px;background-size:5px 5px;background-repeat:no-repeat;padding-right:34px}
+textarea.inp,.inp.ta{height:auto;padding:10px 12px;resize:vertical;line-height:1.4}
+label.file{cursor:pointer;position:relative;overflow:hidden}
+.vh-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.pcard{padding:4px 14px 14px}
+.avatar{width:56px;height:56px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--surface2);border:1px solid var(--line);font:600 22px var(--disp);letter-spacing:.04em;color:var(--text)}
+.tog{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 0}
+.tog+.tog{border-top:1px solid var(--line)}
+.sw{width:40px;height:24px;border-radius:999px;background:#2a2c2d;border:1px solid var(--line);position:relative;flex:none;transition:background .2s}
+.sw i{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#8a8f8c;transition:transform .2s,background .2s}
+.sw.on{background:rgba(124,153,133,.35);border-color:var(--green)}
+.sw.on i{transform:translateX(16px);background:var(--green)}
+.mrow{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;text-align:left;font-weight:500}
+.mrow+.mrow{border-top:1px solid var(--line)}
+.mrow span{flex:1}
+.mrow .ic{color:#a4a4ac}
+.consent{display:flex;flex-direction:column;gap:10px;margin:14px 0 8px;color:var(--text)}
+.consent .ic{color:var(--green)}
+.sheet .consent p{color:var(--text);font-size:14.5px;line-height:1.45}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

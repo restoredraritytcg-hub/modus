@@ -14,11 +14,19 @@ The ring is the average of the six tasks. A task counts as a full 1.0 when compl
 
 ## Protocol
 
-- **Schedule:** your hormones and peptides, each with a dose, days and time. Tapping one opens a form to log the dose and pick an injection site. The next site is suggested from your last entry.
+- **Schedule:** your hormones and peptides, each with a dose, days and time. Tapping one opens a form to log the dose, pick an injection site (the least recently used site is pre-selected) and choose which vial it was drawn from. Rows show the current titration phase or cycle week.
+- **Titration & cycle** (from the dose form): add ramp-up phases (for example 2 weeks at 250 mcg, then 500 mcg); the last phase continues as maintenance. Set on/off cycle weeks; off weeks pause the schedule, calendar, next-dose and adherence.
 - **Supplements:** morning and evening checklists.
-- **Calculator:** enter vial amount, bacteriostatic water added, desired dose and syringe size. It returns concentration, volume to draw and units on a U-100 scale, and warns when the dose will not fit the syringe. Quick-fill chips pull the dose from your protocol.
-- **History:** every logged dose, grouped by day.
-- **Calendar:** a month view with logged, scheduled and missed doses.
+- **Calculator (mixer & dosage suite):**
+  - *Single vial*, *Blend vial* (2–4 compounds reconstituted together; pick the compound that sizes the draw, the rest follow from concentration) and *Syringe mix* (separate vials drawn into one syringe; volumes add up).
+  - Doses in mcg, mg or **IU** (HCG fills straight from your protocol).
+  - **U-100**, **U-40** and **plain mL** syringes in each common size. Shows units or mL, the nearest syringe mark and how many ticks.
+  - Guardrails: vial and water range checks, unit-mismatch and dose-larger-than-vial errors, syringe-overflow and tiny-draw warnings, and a "Verify before you draw" banner you must tick before saving a mix.
+  - **Save as vial** turns the result into an inventory entry.
+- **Vials:** reconstituted vials with amount, water, mix date, dose per injection, remaining mL and doses, estimated run-out and reorder dates, and a use-within reminder. Logging a dose (or tapping **Log draw**) takes the volume out of the linked vial; undoing a dose puts it back.
+- **Sites:** a front/back body map per compound, colored by how recently each site was used, with the next suggested site highlighted.
+- **History:** every logged dose, grouped by day, including volume drawn from a vial.
+- **Calendar:** a month view with logged, scheduled and missed doses (cycle off weeks are skipped).
 
 ## Training
 
@@ -36,15 +44,32 @@ The ring is the average of the six tasks. A task counts as a full 1.0 when compl
 
 ## Hydration
 
-Quick add 8, 16 or 24 oz, or log a custom amount. Each entry can be removed.
+Quick add 8, 16 or 24 oz, or log a custom amount. Each entry can be removed. With metric units set in Profile, amounts show in mL.
 
 ## Progress
 
-- **Overview:** weight, body fat, sleep and steps with 7-day change, plus weekly adherence.
-- **Trends:** a line chart for each metric over 7, 14 or 30 days.
+- **Overview:** weight, body fat, sleep and steps with 7-day change; progress toward your Profile goals; and **weekly adherence computed from your real logs** (doses, workouts vs. training days per week, cardio, nutrition, water, supplements). Past days with no log count as missed; today counts once it's done.
+- **Trends:** a line chart for each metric over 7, 14 or 30 days, with your goal as a dashed line.
+- **Bloodwork:** take a photo of a lab report with the camera or upload an image/PDF. Files are kept in an on-device IndexedDB store (never in localStorage). Enter or review values in a form covering 24 TRT and peptide biomarkers (testosterone, E2, SHBG, CBC, PSA, IGF-1, LH/FSH, thyroid, lipids, glucose/HbA1c, liver and kidney). Each value is flagged Low / Normal / Optimal / High against reference and optimal ranges, and any biomarker can be charted across lab dates. Values can also be logged manually without a file. Auto-extract is stubbed (`extractLabReport`) until the cloud backend is connected.
 - **History:** recent check-ins.
 - **Log check-in:** record weight, body fat and sleep for today.
 
+## Profile
+
+Open it from the person icon on Today or from the menu. Sections: demographics (name, date of birth, biological sex, height, activity level), body composition (start/current/goal weight and body fat), daily targets (calories, macros, steps, water, sleep, cardio, training days per week), medical & protocol baseline (prescriber, clinic, goals, allergies, notes) and preferences (imperial/metric, default syringe, reminder toggles). Saving updates Today, Nutrition, Hydration, Training and Progress right away. Values are range-checked.
+
+## Export and backup
+
+From the menu or Profile: a full JSON backup, or CSV files for doses, workouts, meals, hydration, check-ins and bloodwork. Bloodwork files themselves stay on the device; the backup includes their details.
+
+## Disclaimer
+
+On first launch Modus asks you to acknowledge that it is a self-tracking tool, not medical advice. It can be reopened anytime from the menu (**About & disclaimer**).
+
 ## First-launch setup
 
-Four steps: welcome, add your compounds, set your goals, review. Skipping keeps the sample protocol so the app isn't empty. Open the menu on Today and choose **Redo compound & goal setup** to run it again. **Reset demo data** clears everything and returns to setup.
+Four steps: welcome, add your compounds, set your goals (including your name and sleep target, which go into Profile), review. Skipping keeps the sample protocol so the app isn't empty. Open the menu on Today and choose **Redo compound & goal setup** to run it again. **Reset demo data** clears everything and returns to setup.
+
+## Data and storage
+
+All persistence goes through `lib/storage.js`: a `StorageAdapter` for app state (localStorage key `modus-proto-v1`, schema v3, with automatic migration from v2 saves) and a `BlobStore` for bloodwork files (IndexedDB in the browser, in-memory fallback). A Supabase adapter can replace either one without changing screens.
