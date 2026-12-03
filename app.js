@@ -39,7 +39,8 @@ const I={
  shield:'<path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6zM8.5 12l2.5 2.5 4.5-5"/>',
  vial:'<path d="M9 2h6M10 2v3h4V2M8.5 5h7v15a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2zM8.5 12h7"/>',
  target:'<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01"/>',
- info:'<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/>'
+ info:'<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01"/>',
+ scan:'<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10.5 9v6M14 9v6M17 9v6"/>'
 };
 const ic=(n,s=22,sw=1.6)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 const chk=on=>`<span class="chk ${on?'on':''}">${ic('check',15,3)}</span>`;
@@ -183,7 +184,7 @@ function defaultProfile(s){
     startWeight:w.length?w[0].v:null,goalWeight:null,startBf:b.length?b[0].v:null,goalBf:null,
     targets:{cal:s.goals.cal,p:s.goals.p,c:s.goals.c,f:s.goals.f,steps:s.steps.goal,water:s.hyd.goal,sleep:8,cardio:s.cardioGoal,trainDays:4},
     medical:{prescriber:'',clinic:'',goals:'',allergies:'',notes:''},
-    prefs:{units:'imperial',syringe:'U-100',reminders:{doses:true,water:false,checkin:true,labs:true}}};
+    prefs:{units:'imperial',syringe:'U-100',foodApiProxyUrl:'',reminders:{doses:true,water:false,checkin:true,labs:true}}};
 }
 function seedDayLog(st,now){
   const out={},wd=new Set(st.workoutHistory.map(w=>w.date));
@@ -765,6 +766,7 @@ screens.profile=function(){
   ${sec('Medical & protocol baseline')}<div class="card pcard">${fld('pf_prescriber','Prescriber',P.medical.prescriber,'text','placeholder="Dr. name"')}${fld('pf_clinic','Clinic',P.medical.clinic,'text','placeholder="Clinic or telehealth provider"')}${fld('pf_goals','Primary goals',P.medical.goals,'text','placeholder="e.g. recomposition, recovery, energy"')}${fld('pf_allergies','Allergies & sensitivities',P.medical.allergies,'text','placeholder="e.g. benzyl alcohol, latex"')}<div class="lbl">Notes</div><textarea class="inp ta" id="pf_notes" rows="3" placeholder="Anything your clinician should know">${esc(P.medical.notes||'')}</textarea></div>
   ${sec('Preferences')}<div class="card pcard"><div class="lbl" style="margin-top:2px">Units</div>${pc('units',[['imperial','Imperial (lb, oz, in)'],['metric','Metric (kg, mL, cm)']],D.units)}
     <div class="lbl">Default syringe</div>${pc('syringe',[['U-100','U-100'],['U-40','U-40'],['mL','Plain mL']],D.syringe)}
+    <div class="lbl">Nutrition API proxy URL</div><input class="inp" id="pf_foodapi" type="url" value="${esc(P.prefs.foodApiProxyUrl||'')}" placeholder="https://modus-food.your-name.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="rs" style="margin-top:6px">Optional. Paste your deployed FatSecret proxy for live grocery, restaurant and barcode lookups in Add meal. Leave blank to use the built-in foods offline. Setup: <code>proxy/README.md</code>.</div>
     <div class="lbl">Reminders</div>${tog('doses','Dose reminders','Scheduled hormones and peptides')}${tog('water','Hydration nudges','When you fall behind your water target')}${tog('checkin','Weekly check-in','Weight, body fat and sleep')}${tog('labs','Lab reminders','When bloodwork is due')}<div class="rs" style="margin-top:8px">Saved now; delivered once notifications ship.</div></div>
   <button class="btn primary" style="margin-top:18px" data-a="saveprofile">Save profile</button>
   <button class="btn" data-a="export">${ic('download',18)} Export my data</button>
@@ -784,13 +786,16 @@ function saveProfileFromForm(){
   for(const v of Object.values(B))if(v!==undefined&&(isNaN(v)||v<2||v>70))return 'Body fat should be between 2 and 70%';
   const h=n('pf_height');let hIn=null;if(h!==undefined){hIn=m?h/IN_CM:h;if(isNaN(hIn)||hIn<36||hIn>96)return m?'Height should be between 91 and 244 cm':'Height should be between 36 and 96 in';hIn=+hIn.toFixed(1)}
   const dob=val('pf_dob');if(dob){const a=ageOf(dob);if(a==null||a<13||a>110)return 'Check your date of birth'}
+  const proxyIn=val('pf_foodapi'),proxyUrl=validateProxyUrl(proxyIn);
+  if(proxyIn&&proxyUrl===null)return 'Nutrition API proxy URL should start with https:// (for example https://modus-food.you.workers.dev)';
   P.name=val('pf_name');P.dob=dob;P.sex=D.sex;P.activity=D.activity;P.heightIn=hIn;
   P.startWeight=W.sw;P.goalWeight=W.gw;P.startBf=B.sb===undefined?null:B.sb;P.goalBf=B.gb===undefined?null:B.gb;
   const tk=todayKey(),put=(k,v)=>{const a=S.metrics[k],x=a.find(y=>y.d===tk);x?x.v=v:a.push({d:tk,v})};
   if(W.cw!=null&&Math.abs(W.cw-(lastMetric('weight')||0))>0.05)put('weight',W.cw);
   if(B.cb!==undefined&&Math.abs(B.cb-(lastMetric('bf')||0))>0.05)put('bf',+B.cb.toFixed(1));
   P.medical={prescriber:val('pf_prescriber'),clinic:val('pf_clinic'),goals:val('pf_goals'),allergies:val('pf_allergies'),notes:val('pf_notes')};
-  P.prefs={units:D.units,syringe:D.syringe,reminders:{...D.reminders}};
+  P.prefs={units:D.units,syringe:D.syringe,foodApiProxyUrl:proxyUrl||'',reminders:{...D.reminders}};
+  clearFoodSearchCache();
   P.targets=T;applyTargets();ui.recon.syr=null;
   return true;
 }
@@ -927,8 +932,8 @@ function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');cl
 
 /* ---------- sheets ---------- */
 function openSheet(o){ui.sheet=o;ui.pick={};if(o.init)o.init();sheetView()}
-function closeSheet(){ui.sheet=null;sheetView()}
-const val=id=>{const e=document.getElementById(id);return e?e.value.trim():''};
+function closeSheet(){stopScan();ui.sheet=null;sheetView()}
+const val=id=>{const e=document.getElementById(id);return e?String(e.value==null?'':e.value).trim():''};
 const fldw=(...a)=>`<div>${fld(...a)}</div>`; // fld wrapped for grid layouts
 const fld=(id,label,v='',type='text',extra='')=>`<div class="lbl">${label}</div><input class="inp" id="${id}" type="${type}" value="${esc(v)}" ${type==='number'?'inputmode="decimal" step="any"':''} ${extra}>`;
 const chipsHtml=(g,opts,sel)=>`<div class="chips">${opts.map(o=>`<button class="chip ${o.v===sel?'on':''}" data-a="pick" data-g="${g}" data-v="${esc(o.v)}">${esc(o.l)}${o.s?`<small>${o.s}</small>`:''}</button>`).join('')}</div>`;
@@ -991,8 +996,8 @@ function sheetView(){
     case 'supp':{t='Add supplement';sub='It shows up in today’s checklist.';ui.pick.slot=ui.pick.slot||'Morning';
       b=fld('f_name','Name','','text','placeholder="e.g. Creatine"')+fld('f_dose','Amount','','text','placeholder="e.g. 5 g"')+`<div class="lbl">When</div>`+chipsHtml('slot',[{v:'Morning',l:'Morning'},{v:'Evening',l:'Evening'}],ui.pick.slot);
       f=`<button class="btn primary" data-a="savesupp">Add supplement</button>`;break}
-    case 'meal':{const m=sh.id?S.meals.find(x=>x.id===sh.id):null;t=m?'Edit meal':'Add meal';sub=m?'':'Log what you ate, or search the built-in food reference to fill it in.';
-      b=(m?'':`<div class="lbl">Search food reference</div><input class="inp" id="f_food" list="fooddb-list" placeholder="e.g. chicken breast"><datalist id="fooddb-list">${FOODDB.map(x=>`<option value="${esc(x.name)}">`).join('')}</datalist><button class="btn ghost" style="margin-top:8px" data-a="fooduse">${ic('swap',16)} Use match — fills fields below</button><div class="rs" style="margin:6px 2px 0">Built-in reference of common foods, not a live database.</div>`)+
+    case 'meal':{const m=sh.id?S.meals.find(x=>x.id===sh.id):null;t=m?'Edit meal':'Add meal';sub=m?'':'Search foods or scan a barcode to fill in the macros, or type them yourself.';
+      b=(m?'':foodSearchHtml(foodState())+'')+
       fld('f_name','Name',m?m.name:'','text','placeholder="e.g. Chicken & rice"')+`<div class="grid2">${fld('f_cal','Calories',m?m.cal:'','number')}${fld('f_p','Protein (g)',m?m.p:'','number')}${fld('f_c','Carbs (g)',m?m.c:'','number')}${fld('f_f','Fat (g)',m?m.f:'','number')}</div>`;
       f=`<button class="btn primary" data-a="savemeal" data-id="${m?m.id:''}">${m?'Save changes':'Add meal'}</button>${m?`<button class="btn danger" data-a="delmeal" data-id="${m.id}">Delete meal</button>`:''}`;break}
     case 'water':t='Custom amount';b=fld('f_oz',metric()?'Milliliters':'Ounces','','number',`placeholder="e.g. ${metric()?350:12}"`);f=`<button class="btn primary" data-a="savewater">Add water</button>`;break;
@@ -1004,6 +1009,128 @@ function sheetView(){
       f=`<button class="btn" data-a="reonboard">${ic('syringe',18)} Redo compound &amp; goal setup</button><button class="btn ${ui.resetArm?'primary':'danger'}" data-a="reset">${ui.resetArm?'Tap again to reset everything':'Reset demo data'}</button>`;break;
   }
   el.innerHTML=`<div class="scrim" data-a="closesheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(t)}"><div class="grab"></div><h3>${esc(t)}</h3>${sub?`<p>${sub}</p>`:''}${b}<div class="sfoot">${f}</div></div></div>`;
+}
+
+/* ---------- food search: FatSecret via the proxy, built-in FOODDB offline (lib/foodapi.js) ---------- */
+const foodProxy=()=>validateProxyUrl((S.profile&&S.profile.prefs&&S.profile.prefs.foodApiProxyUrl)||'')||'';
+const newFoodState=()=>({q:'',loading:false,res:null,sel:null,si:0,mult:1,seq:0,t:null,bc:{open:false,busy:false,msg:'',code:'',scanning:false,canScan:false}});
+const foodState=()=>{const sh=ui.sheet;if(!sh||sh.type!=='meal')return null;return sh.fs||(sh.fs=newFoodState())};
+const FOOD_MULTS=[0.5,1,1.5,2];
+const fmtMult=m=>String(+(+m).toFixed(2));
+const foodLink=(t,u)=>`<a class="fs-attr" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+function foodHintHtml(fs){
+  if(fs.loading)return `<div class="rs fhint">Searching FatSecret…</div>`;
+  const r=fs.res,link=`<button class="lnk inl" data-a="profile">Profile → Preferences</button>`;
+  if(!foodProxy())return `<div class="rs fhint">Searching the built-in foods (works offline). Add the FatSecret proxy URL in ${link} for full grocery + restaurant search.</div>`;
+  if(r&&r.fallback)return `<div class="rs fhint">Couldn’t reach FatSecret — showing the built-in foods. Check the URL in ${link}.</div>`;
+  return r?'':`<div class="rs fhint">Search groceries, restaurants and brands, or scan a barcode.</div>`;
+}
+function foodResultsHtml(fs){
+  const r=fs.res;if(!r)return '';
+  if(!r.foods.length)return fs.q.trim().length>=2?`<div class="rs fhint">No matches. Try another word, or enter the macros below.</div>`:'';
+  return `<div class="fres">${r.foods.map((x,i)=>{
+    const s=x.servings[x.defaultServing]||x.servings[0],cal=s&&s.cal!=null?Math.round(s.cal)+' cal':'';
+    return `<button class="frow" data-a="foodpick" data-i="${i}"><span class="fn">${esc(x.name)}${x.brand?`<span class="ftag">${esc(x.brand)}</span>`:''}</span><span class="fm">${s?esc(s.desc):''}${cal?' · '+cal:''}</span></button>`}).join('')}</div>`;
+}
+function foodPickHtml(fs){
+  const x=fs.sel;if(!x)return '';
+  const s=x.servings[fs.si]||x.servings[0];if(!s)return '';
+  const sc=scaleServing(s,fs.mult),custom=!FOOD_MULTS.includes(fs.mult);
+  const g=v=>v==null?'—':String(+(+v).toFixed(1));
+  return `<div class="fpick"><div class="fphead"><span class="fn">${esc(x.name)}${x.brand?`<span class="ftag">${esc(x.brand)}</span>`:''}</span><button class="lnk inl" data-a="foodclear">Clear</button></div>
+    <div class="lbl">Serving</div>${x.servings.length>1?`<select class="inp" id="f_serv" data-c="foodserv">${x.servings.map((v,i)=>`<option value="${i}" ${i===fs.si?'selected':''}>${esc(v.desc)}${v.cal!=null?' · '+Math.round(v.cal)+' cal':''}</option>`).join('')}</select>`:`<div class="rn2">${esc(s.desc)}</div>`}
+    <div class="lbl">Amount</div><div class="fmult">${FOOD_MULTS.map(m=>`<button class="chip ${m===fs.mult?'on':''}" data-a="foodmult" data-v="${m}">${fmtMult(m)}×</button>`).join('')}<input class="inp" id="f_mult" type="number" inputmode="decimal" step="any" min="0.1" max="20" placeholder="Custom ×" data-c="foodmultc" value="${custom?esc(fmtMult(fs.mult)):''}" aria-label="Custom multiplier"></div>
+    <div class="fsum">${g(sc.cal)} cal · P ${g(sc.p)} · C ${g(sc.c)} · F ${g(sc.f)}${sc.fiber!=null?' · Fiber '+g(sc.fiber):''}${sc.sodium!=null?' · Na '+g(sc.sodium)+' mg':''}</div></div>`;
+}
+function foodAttrHtml(fs){
+  const fsr=(fs.res&&fs.res.source==='fatsecret'&&fs.res.foods.length)||(fs.sel&&fs.sel.source==='fatsecret');
+  return fsr?`<div class="fattr">${foodLink(FOODAPI_ATTRIBUTION.text,FOODAPI_ATTRIBUTION.url)}</div>`:'';
+}
+function foodBcHtml(fs){
+  const b=fs.bc;if(!b.open)return '';
+  return `<div class="fbc"><div class="fphead"><b>Scan or enter a barcode</b><button class="lnk inl" data-a="bcclose">Close</button></div>
+    ${foodProxy()?'':`<div class="rs fhint">Barcode lookup needs the FatSecret proxy URL in <button class="lnk inl" data-a="profile">Profile → Preferences</button>.</div>`}
+    ${b.canScan?`<video id="bc_video" class="fbcvid" playsinline muted ${b.scanning?'':'hidden'}></video><button class="btn" data-a="bcscan">${ic('camera',16)} ${b.scanning?'Stop camera':'Scan with camera'}</button>`:`<div class="rs">Camera scanning isn’t supported in this browser. Type the number under the barcode.</div>`}
+    <div class="fbcrow"><input class="inp" id="f_bc" inputmode="numeric" autocomplete="off" placeholder="UPC / EAN number" value="${esc(b.code||'')}" aria-label="Barcode number"><button class="btn primary" data-a="bclookup" ${b.busy?'disabled':''}>${b.busy?'Looking…':'Look up'}</button></div>
+    ${b.msg?`<div class="rs fbcmsg">${esc(b.msg)}</div>`:''}</div>`;
+}
+function foodSearchHtml(fs){
+  return `<div class="lbl">Search foods</div><div class="foodbar"><input class="inp" id="f_food" value="${esc(fs.q)}" placeholder="e.g. chicken breast, Chipotle bowl" autocomplete="off" aria-label="Search foods"><button class="btn ghost" data-a="bcopen" aria-label="Barcode lookup">${ic('scan',16)} Barcode</button></div>
+    <div id="food_bc">${foodBcHtml(fs)}</div><div id="food_hint">${foodHintHtml(fs)}</div><div id="food_results">${foodResultsHtml(fs)}</div><div id="food_pick">${foodPickHtml(fs)}</div><div id="food_attr">${foodAttrHtml(fs)}</div>
+    <button class="btn ghost" style="margin-top:8px" data-a="fooduse">${ic('swap',16)} Use top match</button>`;
+}
+/* Updates just the pieces that changed, so typing in the search box never loses focus. */
+function foodRefresh(){
+  const fs=foodState();if(!fs)return;
+  const set=(id,h)=>{const e=document.getElementById(id);if(e)e.innerHTML=h};
+  set('food_bc',foodBcHtml(fs));set('food_hint',foodHintHtml(fs));set('food_results',foodResultsHtml(fs));set('food_pick',foodPickHtml(fs));set('food_attr',foodAttrHtml(fs));
+}
+/* Copies the chosen food × serving × multiplier into the meal fields (still editable afterwards). */
+function applyFoodSel(){
+  const fs=foodState();if(!fs||!fs.sel)return;
+  const x=fs.sel,s=x.servings[fs.si]||x.servings[0];if(!s)return;
+  const sc=scaleServing(s,fs.mult),set=(id,v)=>{const e=document.getElementById(id);if(e)e.value=v};
+  set('f_name',(x.brand?x.brand+' ':'')+x.name+' ('+(fs.mult!==1?fmtMult(fs.mult)+'× ':'')+s.desc+')');
+  set('f_cal',sc.cal==null?0:sc.cal);set('f_p',sc.p==null?0:sc.p);set('f_c',sc.c==null?0:sc.c);set('f_f',sc.f==null?0:sc.f);
+}
+function selectFood(x){
+  const fs=foodState();if(!fs)return;
+  fs.sel=x;fs.si=x.defaultServing||0;fs.mult=1;applyFoodSel();foodRefresh();
+}
+function foodTyped(v){
+  const fs=foodState();if(!fs)return;
+  fs.q=v;clearTimeout(fs.t);const q=v.trim();
+  if(q.length<2){fs.seq++;fs.loading=false;fs.res=null;foodRefresh();return}
+  if(!foodProxy()){runFoodSearch(q);return}            // offline reference: instant, no debounce
+  fs.loading=true;foodRefresh();
+  fs.t=setTimeout(()=>runFoodSearch(q),350);           // live search: wait for a pause in typing
+}
+async function runFoodSearch(q){
+  const fs=foodState();if(!fs)return null;
+  const id=++fs.seq;
+  if(foodProxy()){fs.loading=true;foodRefresh()}
+  const r=await searchFoods(q,{proxyUrl:foodProxy(),localFoods:FOODDB});
+  if(fs!==foodState()||id!==fs.seq)return r;           // a newer search or another sheet replaced this one
+  fs.loading=false;fs.res=r;foodRefresh();return r;
+}
+async function doBarcode(code,formatHint){
+  const fs=foodState();if(!fs)return null;
+  fs.bc.code=code;fs.bc.busy=true;fs.bc.msg='';foodRefresh();
+  const r=await lookupBarcode(code,{proxyUrl:foodProxy(),formatHint});
+  if(fs!==foodState())return r;
+  fs.bc.busy=false;
+  if(r.ok){fs.sel=r.food;fs.si=r.food.defaultServing||0;fs.mult=1;fs.bc.open=false;fs.bc.msg='';applyFoodSel();toast('Found '+r.food.name)}
+  else fs.bc.msg=r.message;
+  foodRefresh();return r;
+}
+/* Camera scanning uses the browser's native BarcodeDetector when it exists; manual entry always works. */
+const scanner={stream:null,timer:null,busy:false};
+const canScanBarcodes=()=>typeof BarcodeDetector!=='undefined'&&typeof navigator!=='undefined'&&!!navigator.mediaDevices&&!!navigator.mediaDevices.getUserMedia;
+function stopScan(){
+  clearInterval(scanner.timer);scanner.timer=null;
+  if(scanner.stream){scanner.stream.getTracks().forEach(t=>t.stop());scanner.stream=null}
+  const fs=ui&&ui.sheet&&ui.sheet.fs;if(fs&&fs.bc)fs.bc.scanning=false;
+}
+async function startScan(){
+  const fs=foodState();if(!fs||!canScanBarcodes())return;
+  try{
+    let det;try{det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']})}catch(e){det=new BarcodeDetector()}
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    if(fs!==foodState()){stream.getTracks().forEach(t=>t.stop());return}
+    scanner.stream=stream;fs.bc.scanning=true;fs.bc.msg='Point the camera at the barcode.';foodRefresh();
+    const v=document.getElementById('bc_video');v.srcObject=stream;await v.play();
+    scanner.timer=setInterval(async()=>{
+      if(scanner.busy)return;
+      if(fs!==foodState()){stopScan();return}
+      scanner.busy=true;
+      try{const codes=await det.detect(v);if(codes&&codes.length&&scanner.timer){const c=codes[0];stopScan();doBarcode(c.rawValue,c.format)}}catch(e){}
+      finally{scanner.busy=false}
+    },350);
+  }catch(e){
+    stopScan();
+    fs.bc.msg=e&&e.name==='NotAllowedError'?'Camera permission was blocked. Type the number instead.':'Couldn’t start the camera. Type the number instead.';
+    foodRefresh();
+  }
 }
 
 /* ---------- sheet helpers ---------- */
@@ -1220,13 +1347,17 @@ function act(a,el,e){
     case 'savesteps':{const v=Math.round(+val('f_steps'));if(!(v>=0)){toast('Enter a number');return}S.steps.count=v;save();closeSheet();render();return}
 
     /* nutrition */
-    case 'fooduse':{const q=(val('f_food')||'').toLowerCase();if(!q){toast('Type a food to search');return}
-      let m2=FOODDB.find(x=>x.name.toLowerCase()===q)||FOODDB.find(x=>x.name.toLowerCase().startsWith(q))||FOODDB.find(x=>x.name.toLowerCase().includes(q));
-      if(!m2){toast('No match in the food reference — enter macros manually');return}
-      document.getElementById('f_name').value=m2.name+' ('+m2.serv+')';
-      document.getElementById('f_cal').value=m2.cal;document.getElementById('f_p').value=m2.p;
-      document.getElementById('f_c').value=m2.c;document.getElementById('f_f').value=m2.f;
-      toast(`Filled from ${m2.name}`);return}
+    case 'fooduse':{const fs=foodState(),q=(val('f_food')||'').trim();if(!q){toast('Type a food to search');return}
+      const top=(fs&&fs.res&&fs.res.query===q&&fs.res.foods[0])||searchLocalFoods(q,FOODDB)[0];
+      if(!top){toast('No match — enter macros manually');return}
+      selectFood(top);toast(`Filled from ${top.name}`);return}
+    case 'foodpick':{const fs=foodState();const x=fs&&fs.res&&fs.res.foods[+d.i];if(x)selectFood(x);return}
+    case 'foodmult':{const fs=foodState();if(!fs||!fs.sel)return;fs.mult=+d.v;applyFoodSel();foodRefresh();return}
+    case 'foodclear':{const fs=foodState();if(!fs)return;fs.sel=null;foodRefresh();return}
+    case 'bcopen':{const fs=foodState();if(!fs)return;fs.bc.open=!fs.bc.open;fs.bc.canScan=canScanBarcodes();fs.bc.msg='';if(!fs.bc.open)stopScan();foodRefresh();return}
+    case 'bcclose':{const fs=foodState();if(!fs)return;stopScan();fs.bc.open=false;foodRefresh();return}
+    case 'bcscan':{const fs=foodState();if(!fs)return;if(fs.bc.scanning){stopScan();fs.bc.msg='';foodRefresh()}else startScan();return}
+    case 'bclookup':{const fs=foodState();if(!fs)return;stopScan();doBarcode(val('f_bc'));return}
     case 'addmeal':openSheet({type:'meal'});return;
     case 'editmeal':openSheet({type:'meal',id:d.id});return;
     case 'savemeal':{const n=val('f_name')||'Meal '+(S.meals.length+1),o={name:n,cal:+val('f_cal')||0,p:+val('f_p')||0,c:+val('f_c')||0,f:+val('f_f')||0};
@@ -1249,6 +1380,8 @@ function act(a,el,e){
 function mkEx(n){const w=DEFW[n]||50;return {name:n,sets:[{w,r:10,d:false},{w,r:10,d:false},{w,r:10,d:false}]}}
 function chg(c,el){
   const d=el.dataset;
+  if(c==='foodserv'){const fs=foodState();if(fs&&fs.sel){fs.si=+el.value||0;applyFoodSel();foodRefresh()}return}
+  if(c==='foodmultc'){const fs=foodState(),v=parseFloat(el.value);if(!fs||!fs.sel)return;if(!(v>=0.1&&v<=20)){toast('Use an amount from 0.1 to 20');return}fs.mult=v;applyFoodSel();foodRefresh();return}
   if(c==='labfile'){const f=el.files&&el.files[0];if(f)addLabFile(f);try{el.value=''}catch(e){}return}
   if(c==='labmarker'){ui.lab.marker=el.value;render();return}
   if(c==='bname'){ui.blend.compounds[+d.i].name=el.value.trim();ui.recon.verified=false;render();return}
@@ -1261,6 +1394,7 @@ function chg(c,el){
 }
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(el&&$('#phone').contains(el))act(el.dataset.a,el,e)});
 document.addEventListener('change',e=>{const el=e.target.closest('[data-c]');if(el)chg(el.dataset.c,el)});
+document.addEventListener('input',e=>{const t=e.target;if(t&&t.id==='f_food')foodTyped(t.value)});
 setInterval(()=>{const t=document.getElementById('wtimer');if(t&&S.workout.status==='active')t.textContent=clock(Date.now()-S.workout.start)},1000);
 
 /* ---------- boot ---------- */

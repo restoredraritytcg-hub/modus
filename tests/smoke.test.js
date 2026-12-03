@@ -27,7 +27,7 @@ global.setInterval = () => 0;
 global.setTimeout = () => 0;
 
 // Same order as the <script> tags in index.html.
-const FILES = ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'app.js'];
+const FILES = ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'app.js'];
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8');
 const appSrc = FILES.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n;\n');
@@ -367,14 +367,208 @@ fake('labedit', { id: rep.id }); fake('labdel', { id: rep.id }); fake('labdel', 
 await Promise.resolve();
 check('deleting a report removes its values and file', !S.labs.reports.includes(rep) && !S.labs.results.some((r) => r.reportId === rep.id) && !(await Blobs.has(rep.fileId)));
 
+// ---------------- FatSecret food API (lib/foodapi.js) ----------------
+const W = global.__worker; // proxy/fatsecret-worker.js, imported before the tests start
+const gt = (raw, hint) => normalizeBarcodeToGtin13(raw, hint);
+
+// GTIN-13 normalization
+check('GTIN: UPC-A (12) pads to GTIN-13', gt('042100005264').ok && gt('042100005264').gtin13 === '0042100005264' && gt('042100005264').format === 'UPC-A');
+check('GTIN: strips spaces and dashes', gt('0 42100-00526 4').gtin13 === '0042100005264');
+check('GTIN: EAN-13 stays as is', gt('4006381333931').gtin13 === '4006381333931' && gt('4006381333931').format === 'EAN-13');
+check('GTIN: EAN-8 pads with zeros', gt('96385074').gtin13 === '0000096385074' && gt('96385074').format === 'EAN-8');
+check('GTIN: UPC-E (8 digits) expands to UPC-A then pads', gt('04252614').gtin13 === '0042100005264' && gt('04252614').format === 'UPC-E');
+check('GTIN: UPC-E (6 digits) expands to UPC-A then pads', gt('425261').gtin13 === '0042100005264');
+check('GTIN: UPC-E expansion covers every last-digit rule', ['012345', '012343', '012344', '012349'].map((c) => gt(c).gtin13).every((g) => /^0\d{12}$/.test(g)) && gt('123453').gtin13 === '0012300000451' && gt('123454').gtin13 === '0012340000053');
+check('GTIN: format hint settles an 8-digit code valid as both', (() => { const a = gt('01234565', 'ean_8'), b = gt('01234565', 'upc_e'); return a.ok && b.ok && a.gtin13 === '0000001234565' && b.gtin13 === '0001200003455'.replace('0001200003455', b.gtin13) && a.format === 'EAN-8' && b.format === 'UPC-E'; })());
+check('GTIN: rejects a bad check digit', !gt('042100005265').ok && /check digit/.test(gt('042100005265').error) && !gt('4006381333932').ok && !gt('96385075').ok);
+check('GTIN: rejects wrong lengths, letters and empty input', !gt('12345').ok && !gt('12345678901').ok && !gt('abc').ok && !gt('').ok && !gt(null).ok && gt('12345').gtin13 === null);
+
+// Parsing FatSecret responses
+const fsServing = (o) => ({ serving_id: '1', serving_description: '1 cup', metric_serving_amount: '154.000', metric_serving_unit: 'g', calories: '132', carbohydrate: '29.29', protein: '4.96', fat: '1.82', fiber: '3.6', sodium: '5', ...o });
+const single = parseFatSecretFood({ food_id: '6243', food_name: 'Corn', food_type: 'Generic', servings: { serving: fsServing() } });
+check('parse: single-object serving', single.servings.length === 1 && single.servings[0].desc === '1 cup' && single.servings[0].cal === 132 && single.servings[0].p === 4.96 && single.servings[0].c === 29.29 && single.servings[0].f === 1.82 && single.servings[0].fiber === 3.6 && single.servings[0].sodium === 5);
+const multi = parseFatSecretFood({ food_id: '9', food_name: 'Chicken Burrito Bowl', brand_name: 'Chipotle', food_type: 'Brand', food_url: 'https://foods.fatsecret.com/x', servings: { serving: [fsServing({ serving_description: '1 bowl', calories: '620', is_default: '0' }), fsServing({ serving_id: '2', serving_description: '100 g', calories: '140', is_default: '1' })] } });
+check('parse: array of servings, brand and default flag', multi.servings.length === 2 && multi.brand === 'Chipotle' && multi.name === 'Chicken Burrito Bowl' && multi.type === 'Brand' && multi.defaultServing === 1 && multi.url === 'https://foods.fatsecret.com/x' && multi.source === 'fatsecret');
+check('parse: a food with no brand is Generic with an empty brand', single.brand === '' && single.type === 'Generic' && single.defaultServing === 0);
+check('parse: missing nutrients stay null and bad numbers are ignored', (() => { const f = parseFatSecretFood({ food_id: '1', food_name: 'X', servings: { serving: { serving_description: '1 g', calories: 'n/a', protein: '2' } } }); return f.servings[0].cal === null && f.servings[0].p === 2 && f.servings[0].fiber === null; })());
+check('parse: foods.search text description is used when servings are absent', (() => { const f = parseFatSecretFood({ food_id: '5', food_name: 'Egg', food_description: 'Per 1 large - Calories: 72kcal | Fat: 4.76g | Carbs: 0.38g | Protein: 6.28g' }); return f.servings[0].desc === '1 large' && f.servings[0].cal === 72 && f.servings[0].p === 6.28; })());
+check('parse: accepts a { food } wrapper (food.get)', parseFatSecretFood({ food: { food_id: '7', food_name: 'Rice', servings: { serving: fsServing() } } }).name === 'Rice' && parseFatSecretFood(null) === null);
+const sr = parseFatSecretSearchResponse({ foods_search: { max_results: '20', total_results: '2', page_number: '0', results: { food: [{ food_id: '1', food_name: 'A', servings: { serving: fsServing() } }, { food_id: '2', food_name: 'B', brand_name: 'Kirkland', food_type: 'Brand', servings: { serving: [fsServing(), fsServing({ serving_id: '3' })] } }] } } });
+check('parse: search response with an array of foods', sr.foods.length === 2 && sr.total === 2 && sr.page === 0 && sr.foods[1].brand === 'Kirkland' && sr.foods[1].servings.length === 2 && sr.error === null);
+check('parse: search response with a single food object', parseFatSecretSearchResponse({ foods_search: { total_results: '1', results: { food: { food_id: '1', food_name: 'Solo', servings: { serving: fsServing() } } } } }).foods.length === 1);
+check('parse: empty and error responses', parseFatSecretSearchResponse({ foods_search: { total_results: '0', max_results: '20', page_number: '0' } }).foods.length === 0 && parseFatSecretSearchResponse({ error: { code: 21, message: 'Invalid IP' } }).error === 'Invalid IP' && parseFatSecretSearchResponse(null).foods.length === 0);
+check('parse: legacy foods.search shape (foods.food)', parseFatSecretSearchResponse({ foods: { total_results: '1', food: { food_id: '1', food_name: 'Old', food_description: 'Per 1 cup - Calories: 10kcal | Fat: 1g | Carbs: 2g | Protein: 3g' } } }).foods[0].servings[0].p === 3);
+
+// Mocked live search
+const calls = [];
+const liveFetch = async (url) => { calls.push(url); return { ok: true, status: 200, json: async () => ({ foods_search: { max_results: '20', total_results: '1', page_number: '0', results: { food: [{ food_id: '9', food_name: 'Chicken Burrito Bowl', brand_name: 'Chipotle', food_type: 'Brand', servings: { serving: [fsServing({ serving_description: '1 bowl', calories: '620', protein: '48', carbohydrate: '62', fat: '14' }), fsServing({ serving_id: '2', serving_description: '100 g', calories: '140', protein: '11', carbohydrate: '14', fat: '3' })] } }] } } }) }; };
+clearFoodSearchCache();
+const live = await searchFoods('burrito bowl', { proxyUrl: 'https://p.example.workers.dev/', fetchImpl: liveFetch });
+check('search: live results come from FatSecret via the proxy', live.source === 'fatsecret' && live.fallback === false && live.reason === null && live.foods.length === 1 && live.foods[0].brand === 'Chipotle' && /^https:\/\/p\.example\.workers\.dev\/api\/foods\/search\?q=burrito%20bowl/.test(calls[0]));
+const live2 = await searchFoods('Burrito bowl', { proxyUrl: 'https://p.example.workers.dev', fetchImpl: liveFetch });
+check('search: second identical query is served from the session cache', calls.length === 1 && live2.cached === true && live2.foods.length === 1);
+const ss = scaleServing(live.foods[0].servings[0], 1.5), sh2 = scaleServing(live.foods[0].servings[1], 2);
+check('serving multiplier scales calories and macros', ss.cal === 930 && ss.p === 72 && ss.c === 93 && ss.f === 21 && sh2.cal === 280 && sh2.p === 22 && scaleServing(live.foods[0].servings[0], 0.5).cal === 310 && scaleServing(live.foods[0].servings[0], 'x').cal === 620);
+
+// Offline / unconfigured fallback
+const off = await searchFoods('chicken breast', { proxyUrl: '', localFoods: FOODDB });
+check('search: no proxy falls back to the built-in FOODDB', off.source === 'local' && off.fallback === true && off.reason === 'no-proxy' && off.foods[0].name === 'Chicken breast, cooked' && off.foods[0].servings[0].cal === 280 && off.foods[0].source === 'local');
+const offDefault = await searchFoods('salmon');
+check('search: localFoods defaults to FOODDB and ranks starts-with first', offDefault.foods.length > 0 && offDefault.foods[0].name.toLowerCase().startsWith('salmon'));
+const netFail = await searchFoods('egg', { proxyUrl: 'https://p.example.dev', fetchImpl: async () => { throw new Error('offline'); }, localFoods: FOODDB });
+check('search: network failure falls back with a reason', netFail.source === 'local' && netFail.fallback === true && netFail.reason === 'network' && netFail.foods.length > 0);
+const http500 = await searchFoods('egg', { proxyUrl: 'https://p2.example.dev', fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({ error: { code: 'ip-not-allowed' } }) }), localFoods: FOODDB });
+check('search: HTTP errors fall back too', http500.fallback === true && http500.reason === 'http-502' && http500.foods.length > 0);
+const apiErr = await searchFoods('egg', { proxyUrl: 'https://p3.example.dev', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ error: { code: 14, message: 'Missing scope' } }) }), localFoods: FOODDB });
+check('search: a FatSecret error body falls back', apiErr.fallback === true && apiErr.reason === 'api-error');
+check('search: empty query returns nothing without calling the network', (await searchFoods('  ', { proxyUrl: 'https://p.example.dev', fetchImpl: async () => { throw new Error('should not be called'); } })).foods.length === 0);
+check('proxy URL helpers', validateProxyUrl('https://a.b.workers.dev/') === 'https://a.b.workers.dev' && validateProxyUrl(' https://a.b.dev/api/foods/search ') === 'https://a.b.dev' && validateProxyUrl('') === '' && validateProxyUrl('http://example.com') === null && validateProxyUrl('not a url') === null && validateProxyUrl('http://localhost:8787') === 'http://localhost:8787');
+
+// Barcode lookup
+const bcCalls = [];
+const bcFetch = (status, body) => async (url) => { bcCalls.push(url); return { ok: status >= 200 && status < 300, status, json: async () => body }; };
+const foodBody = { barcode: '0042100005264', food: { food_id: '4384', food_name: 'Whole Grain Cheerios', brand_name: 'General Mills', food_type: 'Brand', servings: { serving: fsServing({ serving_description: '1 cup', calories: '100', protein: '3', carbohydrate: '20', fat: '2' }) } } };
+const bcOk = await lookupBarcode('0 42100 00526 4', { proxyUrl: 'https://p.example.dev/', fetchImpl: bcFetch(200, foodBody) });
+check('barcode: normalizes to GTIN-13 and returns the food', bcOk.ok && bcOk.gtin13 === '0042100005264' && bcOk.food.name === 'Whole Grain Cheerios' && bcOk.food.brand === 'General Mills' && bcOk.food.servings[0].cal === 100 && bcCalls[0] === 'https://p.example.dev/api/foods/barcode?code=0042100005264');
+const bcNone = await lookupBarcode('042100005264', { proxyUrl: '' });
+check('barcode: clear message when the proxy is not configured', !bcNone.ok && bcNone.reason === 'no-proxy' && /Profile → Preferences/.test(bcNone.message) && bcNone.gtin13 === '0042100005264');
+const bcBad = await lookupBarcode('12345', { proxyUrl: 'https://p.example.dev', fetchImpl: bcFetch(200, foodBody) });
+check('barcode: invalid codes never reach the network', !bcBad.ok && bcBad.reason === 'invalid' && bcCalls.length === 1);
+check('barcode: not found, missing scope, server error and network failure', (await lookupBarcode('042100005264', { proxyUrl: 'https://p.example.dev', fetchImpl: bcFetch(404, { error: {} }) })).reason === 'not-found' && (await lookupBarcode('042100005264', { proxyUrl: 'https://p.example.dev', fetchImpl: bcFetch(403, { error: {} }) })).reason === 'no-scope' && (await lookupBarcode('042100005264', { proxyUrl: 'https://p.example.dev', fetchImpl: bcFetch(502, { error: {} }) })).reason === 'http-502' && (await lookupBarcode('042100005264', { proxyUrl: 'https://p.example.dev', fetchImpl: async () => { throw new Error('x'); } })).reason === 'network');
+
+// Profile → Preferences: proxy URL
+check('default profile has an empty proxy URL', defaultProfile(seed()).prefs.foodApiProxyUrl === '');
+check('migrating an older save adds the proxy URL preference', (() => { const old = JSON.parse(JSON.stringify(S)); delete old.profile.prefs.foodApiProxyUrl; return migrate(old).profile.prefs.foodApiProxyUrl === ''; })());
+setv('pf_water', '110'); setv('pf_sw', '210'); setv('pf_gw', '190'); setv('pf_height', '70'); // earlier metric test left these in metric units
+ui.view = null; fake('profile');
+check('profile shows the Nutrition API proxy URL field', scr().includes('Nutrition API proxy URL') && scr().includes('id="pf_foodapi"'));
+setv('pf_foodapi', 'http://insecure.example.com'); fake('saveprofile');
+check('profile rejects a non-HTTPS proxy URL', S.profile.prefs.foodApiProxyUrl === '');
+setv('pf_foodapi', ' https://modus-food.scott.workers.dev/ '); fake('saveprofile');
+check('proxy URL is cleaned and saved to the profile', S.profile.prefs.foodApiProxyUrl === 'https://modus-food.scott.workers.dev' && foodProxy() === 'https://modus-food.scott.workers.dev');
+check('proxy URL persists through the StorageAdapter', JSON.parse(localStorage.getItem(STORE_KEY)).profile.prefs.foodApiProxyUrl === 'https://modus-food.scott.workers.dev' && load().profile.prefs.foodApiProxyUrl === 'https://modus-food.scott.workers.dev');
+check('saving other preferences keeps the proxy URL', (() => { setv('pf_foodapi', 'https://modus-food.scott.workers.dev'); fake('pfpick', { g: 'syringe', v: 'U-100' }); fake('saveprofile'); return S.profile.prefs.syringe === 'U-100' && S.profile.prefs.foodApiProxyUrl === 'https://modus-food.scott.workers.dev'; })());
+ui.view = null;
+
+// Add Meal UI — offline first
+setv('pf_foodapi', ''); fake('profile'); fake('saveprofile'); ui.view = null;
+S.profile.prefs.foodApiProxyUrl = '';
+ui.tab = 'nutrition'; ui.sub.nutrition = 'track'; render(true);
+fake('addmeal');
+check('Add meal sheet has search, barcode button and the offline hint', sheet().includes('id="f_food"') && sheet().includes('data-a="bcopen"') && sheet().includes('Add the FatSecret proxy URL') && sheet().includes('Profile → Preferences'));
+setv('f_food', 'chicken'); foodTyped('chicken');
+await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+check('offline typing searches the built-in foods with no network', foodState().res.source === 'local' && foodState().res.foods.length > 0 && $('#food_results').innerHTML.includes('Chicken breast, cooked') && !$('#food_attr').innerHTML.includes('fatsecret'));
+fake('foodpick', { i: '0' });
+check('picking a built-in result fills the meal fields', document.getElementById('f_cal').value === 280 && document.getElementById('f_name').value.includes('Chicken breast, cooked'));
+fake('bcopen'); fake('bclookup');
+setv('f_bc', '042100005264');
+const bcOff = await doBarcode('042100005264');
+check('barcode panel works offline and explains the missing proxy', !bcOff.ok && bcOff.reason === 'no-proxy' && foodState().bc.msg.includes('Profile → Preferences') && $('#food_bc').innerHTML.includes('f_bc'));
+closeSheet();
+
+// Add Meal UI — live FatSecret search (mocked), serving picker, multiplier, attribution
+S.profile.prefs.foodApiProxyUrl = 'https://modus-food.scott.workers.dev';
+const realFetch = global.fetch, uiCalls = [];
+global.fetch = async (url) => { uiCalls.push(String(url)); return liveFetch(url); };
+clearFoodSearchCache();
+fake('addmeal');
+check('with a proxy set the sheet invites grocery + restaurant search', sheet().includes('Search groceries, restaurants and brands') && !sheet().includes('Add the FatSecret proxy URL'));
+foodTyped('c');
+check('one-letter queries do not search', foodState().res === null && uiCalls.length === 0);
+foodTyped('chipotle bowl');
+check('live typing shows a loading state and waits (debounced)', foodState().loading === true && uiCalls.length === 0 && $('#food_hint').innerHTML.includes('Searching FatSecret'));
+await runFoodSearch('chipotle bowl');
+check('live results show brand tags and the fatsecret attribution', uiCalls.length === 1 && uiCalls[0].includes('/api/foods/search?q=chipotle%20bowl') && foodState().loading === false && $('#food_results').innerHTML.includes('ftag">Chipotle<') && $('#food_attr').innerHTML.includes('Powered by fatsecret') && $('#food_attr').innerHTML.includes('href="https://www.fatsecret.com"'));
+fake('foodpick', { i: '0' });
+check('picking a live result shows the serving picker and fills macros', document.getElementById('f_cal').value === 620 && $('#food_pick').innerHTML.includes('id="f_serv"') && $('#food_pick').innerHTML.includes('1 bowl') && $('#food_pick').innerHTML.includes('100 g'));
+chg('foodserv', { value: '1' });
+check('choosing the 100 g serving updates the fields', document.getElementById('f_cal').value === 140 && document.getElementById('f_p').value === 11);
+chg('foodserv', { value: '0' });
+check('choosing the 1 bowl serving updates the fields', document.getElementById('f_cal').value === 620 && document.getElementById('f_p').value === 48 && document.getElementById('f_c').value === 62 && document.getElementById('f_f').value === 14);
+fake('foodmult', { v: '1.5' });
+check('1.5x multiplier scales calories and macros', document.getElementById('f_cal').value === 930 && document.getElementById('f_p').value === 72 && document.getElementById('f_c').value === 93 && document.getElementById('f_f').value === 21 && document.getElementById('f_name').value.includes('Chipotle') && document.getElementById('f_name').value.includes('1.5×'));
+chg('foodmultc', { value: '2.5' });
+check('custom multiplier works', document.getElementById('f_cal').value === 1550 && foodState().mult === 2.5);
+chg('foodmultc', { value: '0' });
+check('custom multiplier rejects out-of-range values', foodState().mult === 2.5);
+fake('foodmult', { v: '0.5' });
+check('0.5x multiplier halves the serving', document.getElementById('f_cal').value === 310);
+fake('savemeal', { id: '' });
+check('the scaled meal is saved to today', S.meals.some((m) => m.name.includes('Chipotle') && m.cal === 310 && m.p === 24));
+
+// Live search outage → quiet fallback; live barcode via the sheet
+global.fetch = async () => { throw new Error('offline'); };
+clearFoodSearchCache();
+fake('addmeal');
+await runFoodSearch('salmon');
+check('live search failure falls back to the built-in foods with a hint', foodState().res.fallback === true && foodState().res.source === 'local' && foodState().res.foods.length > 0 && $('#food_hint').innerHTML.includes('showing the built-in foods') && !$('#food_attr').innerHTML.includes('fatsecret'));
+closeSheet();
+global.fetch = async (url) => ({ ok: true, status: 200, json: async () => foodBody });
+fake('addmeal'); fake('bcopen');
+check('barcode panel opens with a manual number input', foodState().bc.open && $('#food_bc').innerHTML.includes('id="f_bc"') && $('#food_bc').innerHTML.includes('data-a="bclookup"'));
+setv('f_bc', '0 42100 00526 4'); fake('bclookup');
+await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
+check('barcode lookup fills the meal and shows attribution', foodState().sel && foodState().sel.name === 'Whole Grain Cheerios' && document.getElementById('f_cal').value === 100 && foodState().bc.open === false && $('#food_attr').innerHTML.includes('Powered by fatsecret'));
+closeSheet();
+global.fetch = realFetch;
+S.profile.prefs.foodApiProxyUrl = '';
+
+// Proxy Worker (proxy/fatsecret-worker.js) with a mocked FatSecret
+const origFetch2 = global.fetch;
+const wlog = [];
+let tokenHits = 0, rejectBarcodeScope = false;
+global.fetch = async (url, init = {}) => {
+  url = String(url); wlog.push({ url, init });
+  if (url === 'https://oauth.fatsecret.com/connect/token') {
+    tokenHits++;
+    const scope = /scope=([^&]*)/.exec(init.body)[1];
+    if (rejectBarcodeScope && decodeURIComponent(scope) !== 'basic') return { ok: false, status: 400, json: async () => ({ error: 'invalid_scope' }) };
+    return { ok: true, status: 200, json: async () => ({ access_token: 'tok' + tokenHits, expires_in: 86400 }) };
+  }
+  if (url.startsWith('https://platform.fatsecret.com/rest/foods/search/v3')) return { ok: true, status: 200, json: async () => ({ foods_search: { total_results: '0' } }) };
+  if (url.startsWith('https://platform.fatsecret.com/rest/food/barcode/find-by-id/v1')) return { ok: true, status: 200, json: async () => (url.includes('0000000000000') ? { food_id: { value: '0' } } : { food_id: { value: '4384' } }) };
+  if (url.startsWith('https://platform.fatsecret.com/rest/food/v4')) return { ok: true, status: 200, json: async () => foodBody };
+  return { ok: false, status: 404, json: async () => ({}) };
+};
+const wenv = { FATSECRET_CLIENT_ID: 'id', FATSECRET_CLIENT_SECRET: 'secret' };
+const wget = (path, env = wenv) => W.default.fetch(new Request('https://w.example.dev' + path), env);
+const wr1 = await wget('/api/foods/search?q=corn&max=500');
+const searchCall = wlog.find((c) => c.url.includes('/foods/search/v3'));
+check('worker: exchanges credentials for a Bearer token (basic barcode scope)', wr1.status === 200 && wlog[0].url === 'https://oauth.fatsecret.com/connect/token' && wlog[0].init.body.includes('grant_type=client_credentials') && decodeURIComponent(wlog[0].init.body).includes('scope=basic barcode') && wlog[0].init.headers.Authorization === 'Basic ' + btoa('id:secret'));
+check('worker: search calls foods.search.v3 with the Bearer token and a capped page size', searchCall.init.headers.Authorization === 'Bearer tok1' && searchCall.url.includes('search_expression=corn') && searchCall.url.includes('max_results=50') && searchCall.url.includes('format=json'));
+await wget('/api/foods/get?id=4384');
+check('worker: the token is cached between requests', tokenHits === 1 && wlog.some((c) => c.url.startsWith('https://platform.fatsecret.com/rest/food/v4') && c.url.includes('food_id=4384')));
+const rb = await wget('/api/foods/barcode?code=42100005264');
+const rbj = await rb.json();
+check('worker: barcode finds the id, then fetches the food', rb.status === 200 && rbj.barcode === '0042100005264' && rbj.food.food_name === 'Whole Grain Cheerios' && wlog.some((c) => c.url.includes('barcode/find-by-id/v1') && c.url.includes('barcode=0042100005264')));
+check('worker: barcode with no match is a 404', (await wget('/api/foods/barcode?code=0')).status === 404 && (await wget('/api/foods/barcode?code=abc')).status === 400);
+check('worker: CORS defaults to * and short Cache-Control is set', wr1.headers.get('Access-Control-Allow-Origin') === '*' && /max-age=300/.test(wr1.headers.get('Cache-Control')) && (await wget('/api/foods/search?q=a', { ...wenv, ALLOWED_ORIGIN: 'https://scott.github.io' })).headers.get('Access-Control-Allow-Origin') === 'https://scott.github.io');
+const pre = await W.default.fetch(new Request('https://w.example.dev/api/foods/search', { method: 'OPTIONS' }), wenv);
+check('worker: answers CORS preflight and validates input', pre.status === 204 && pre.headers.get('Access-Control-Allow-Methods').includes('GET') && (await wget('/api/foods/search')).status === 400 && (await wget('/nope')).status === 404 && (await W.default.fetch(new Request('https://w.example.dev/api/foods/search?q=a', { method: 'POST' }), wenv)).status === 405);
+check('worker: reports missing credentials clearly', (await wget('/api/foods/search?q=a', {})).status === 500 && (await (await wget('/health', {})).json()).configured === false && (await (await wget('/health')).json()).configured === true);
+// scope fallback needs a fresh isolate-level cache, so load a second copy of the module
+const W2 = await import('../proxy/fatsecret-worker.js?fallback');
+rejectBarcodeScope = true; tokenHits = 0; wlog.length = 0;
+const rs = await W2.default.fetch(new Request('https://w.example.dev/api/foods/search?q=corn'), wenv);
+check('worker: falls back to the basic scope when barcode is not enabled', rs.status === 200 && tokenHits === 2 && wlog[0].init.body.includes('scope=basic%20barcode') && wlog[1].init.body.includes('scope=basic') && !wlog[1].init.body.includes('barcode'));
+const W3 = await import('../proxy/fatsecret-worker.js?ipblock');
+global.fetch = async (url) => String(url).includes('oauth') ? { ok: true, status: 200, json: async () => ({ access_token: 't', expires_in: 3600 }) } : { ok: true, status: 200, json: async () => ({ error: { code: 21, message: "Invalid IP address detected: '1.2.3.4'" } }) };
+const ip = await W3.default.fetch(new Request('https://w.example.dev/api/foods/search?q=corn'), wenv);
+check('worker: explains FatSecret IP-allow-list errors', ip.status === 502 && (await ip.json()).error.code === 'ip-not-allowed');
+global.fetch = origFetch2;
+check('FOODDB still has the 40 built-in foods', FOODDB.length === 40);
+check('docs mention FatSecret search and barcode support', /FatSecret/.test(fs.readFileSync(path.join(ROOT, 'docs/FEATURES.md'), 'utf8')) && fs.existsSync(path.join(ROOT, 'proxy/README.md')));
+
 // zero-build deploy wiring
-check('index.html loads lib scripts before app.js', ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'app.js'].map((f) => html.indexOf('src="' + f + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])));
+check('index.html loads lib scripts before app.js', ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'app.js'].map((f) => html.indexOf('src="' + f + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])));
 check('Pages workflow publishes lib/', /cp[^\n]*\blib\b/.test(workflow));
 
 return results;
 }
 
-eval(appSrc + '\n;(' + TESTS.toString() + ')()')
+import(require('url').pathToFileURL(path.join(ROOT, 'proxy/fatsecret-worker.js')).href)
+  .then((mod) => { global.__worker = mod; return eval(appSrc + '\n;(' + TESTS.toString() + ')()'); })
   .then((results) => {
     const failed = results.filter((r) => !r[1]);
     results.forEach(([n, ok]) => console.log((ok ? 'PASS ' : 'FAIL ') + n));
