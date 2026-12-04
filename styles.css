@@ -262,4 +262,5 @@ label.file{cursor:pointer;position:relative;overflow:hidden}
 .fbcrow .inp{flex:1;min-width:0}
 .fbcrow .btn{width:auto;flex:none;padding:0 14px;margin:0}
 .fbcmsg{margin-top:8px}
+.demochip{justify-self:start;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);color:var(--mut);font:600 10px var(--body);letter-spacing:.12em;text-transform:uppercase}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

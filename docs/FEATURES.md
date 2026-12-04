@@ -66,6 +66,11 @@ From the menu or Profile: a full JSON backup, or CSV files for doses, workouts, 
 
 On first launch Modus asks you to acknowledge that it is a self-tracking tool, not medical advice. It can be reopened anytime from the menu (**About & disclaimer**).
 
+## Demo mode
+- **`?demo=1`** on the app URL opens straight into a fully populated Today screen (the not-medical-advice notice still shows once). It runs on in-memory storage, so it never touches real data, and reloading resets it. A small "Demo" chip marks every screen.
+- The demo profile ("Alex Morgan") has five protocol compounds (TRT, HCG in IU, BPC-157 on an 8-on/2-off cycle, TB-500 on a 3-phase titration, a CJC-1295 + Ipamorelin blend), five saved vials with remaining doses and run-out dates (one due for reorder), 30 days of dose logs with rotating injection sites, 30 days of meals, hydration, cardio, steps and workouts, a filled-in profile, and three bloodwork panels (the latest has Low, Normal, Optimal and High flags and a sample uploaded PDF).
+- **Try the full demo** (onboarding) and **Load demo data** (menu, asks for a second tap) load the same dataset into your own app. Code: `lib/demo.js`.
+
 ## First-launch setup
 
 Four steps: welcome, add your compounds, set your goals (including your name and sleep target, which go into Profile), review. Skipping keeps the sample protocol so the app isn't empty. Open the menu on Today and choose **Redo compound & goal setup** to run it again. **Reset demo data** clears everything and returns to setup.
