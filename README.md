@@ -85,7 +85,7 @@ App data is stored in the browser's `localStorage` under the key `modus-proto-v1
 
 ## Known limits
 
-- **Demo data:** a fresh install without completing setup shows sample entries.
+- **Demo data:** a fresh install without completing setup shows sample entries. Open the app with `?demo=1` (or tap **Try the full demo** in setup) for a fully populated demo of every feature; see `docs/FEATURES.md`.
 - **No outside integrations:** there is no MyFitnessPal import, health-platform sync or live nutrition database. See `docs/ROADMAP.md`.
 - **Food reference is small:** about 40 common foods with approximate per-serving values, not a full database.
 - **Mixer calculator:** it does the math from the numbers you enter and checks inputs against workable ranges, but it does not know any compound or what dose is right for you. Always confirm with your prescriber or pharmacist.

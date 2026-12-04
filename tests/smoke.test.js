@@ -27,7 +27,7 @@ global.setInterval = () => 0;
 global.setTimeout = () => 0;
 
 // Same order as the <script> tags in index.html.
-const FILES = ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'app.js'];
+const FILES = ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'lib/demo.js', 'app.js'];
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/pages.yml'), 'utf8');
 const appSrc = FILES.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n;\n');
@@ -560,8 +560,63 @@ global.fetch = origFetch2;
 check('FOODDB still has the 40 built-in foods', FOODDB.length === 40);
 check('docs mention FatSecret search and barcode support', /FatSecret/.test(fs.readFileSync(path.join(ROOT, 'docs/FEATURES.md'), 'utf8')) && fs.existsSync(path.join(ROOT, 'proxy/README.md')));
 
+// ---------------- demo dataset (lib/demo.js) ----------------
+check('normal first launch is unchanged: onboarding, no demo flag', seed().onboarded === false && seed().demo === undefined && seed().consent.accepted === false);
+check('?demo=1 URL detection', isDemoUrl('?demo=1') && isDemoUrl('?x=2&demo=1') && isDemoUrl('?demo=1&x=2') && !isDemoUrl('') && !isDemoUrl('?demo=10') && !isDemoUrl('?nodemo=1') && DEMO_MODE === false);
+S.onboarded = false; ui.ob = { step: 0, kind: 'peptide', days: [0, 1, 2, 3, 4, 5, 6], items: [], goals: null }; ui.sheet = null; render(true);
+check('onboarding offers a Try the full demo button (and keeps the sample-data skip)', scr().includes('Try the full demo') && scr().includes('data-a="demoload"') && scr().includes('Skip and explore with sample data'));
+fake('demoload');
+check('Try the full demo loads demo data and opens Today', S.onboarded === true && S.demo === true && ui.view === null && ui.tab === 'today' && scr().length > 500);
+const DS = S, byId = (a, id) => a.find((x) => x.id === id);
+check('demo: protocol has hormones and peptides, including an IU compound', DS.items.length === 5 && /IU/.test(byId(DS.items, 'hcg').dose) && DS.items.some((i) => i.kind === 'hormone') && DS.items.some((i) => i.kind === 'peptide'));
+check('demo: a titration and an on/off cycle are configured and active', titrationDose(byId(DS.items, 'tb5')).phase === 2 && titrationDose(byId(DS.items, 'tb5')).of === 3 && cycleState(byId(DS.items, 'bpc')).on === true && cycleState(byId(DS.items, 'bpc')).of === 8);
+check('demo: five vials incl. an IU vial, a blend and one due for reorder', DS.vials.length === 5 && DS.vials.some((v) => v.compounds[0].unit === 'iu') && DS.vials.some((v) => v.compounds.length === 2) && DS.vials.every((v) => v.sample === false && v.remainingMl > 0 && v.remainingMl < v.bac));
+const vst = (id) => vialStatus(byId(DS.vials, id), byId(DS.items, byId(DS.vials, id).itemId).days.length);
+check('demo: vials show remaining doses and run-out dates, HCG in IU', vst('v_hcg').remainingDoses === 12 && /^\d{4}-\d\d-\d\d$/.test(vst('v_hcg').depletion) && vst('v_tb5').reorderNow === true && vst('v_bpc').remainingDoses > 5 && DS.vials.every((v) => vst(v.id).depletion));
+check('demo: remaining volume matches the logged draws', DS.vials.every((v) => near(v.bac - DS.logs.filter((l) => l.vialId === v.id).reduce((t, l) => t + l.ml, 0), v.remainingMl, 0.002)));
+const days30 = new Set(DS.logs.map((l) => l.date));
+check('demo: 30 days of dose logs with today partly done', DS.logs.length > 60 && days30.size >= 20 && DS.logs.some((l) => l.date === todayKey()) && DS.logs.some((l) => l.date === ago30()));
+function ago30() { const d = new Date(); return dkey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 30)); }
+const siteSet = (id) => new Set(DS.logs.filter((l) => l.item === id).map((l) => l.site));
+check('demo: injection sites rotate across the body map', siteSet('trt').size === 6 && siteSet('bpc').size === 4 && siteRotation(SITES.hormone, DS.logs.filter((l) => l.item === 'trt')).next !== null);
+check('demo: profile is filled in and synced to targets', DS.profile.name === 'Alex Morgan' && DS.profile.heightIn === 71 && DS.profile.goalWeight === 195 && DS.profile.medical.prescriber.length > 3 && DS.profile.targets.cal === DS.goals.cal && DS.profile.targets.water === DS.hyd.goal && DS.profile.targets.steps === DS.steps.goal && DS.profile.targets.cardio === DS.cardioGoal && DS.profile.prefs.foodApiProxyUrl === '');
+check('demo: 30 days of meals, hydration, cardio and steps', Object.keys(DS.dayLog).length === 30 && Object.values(DS.dayLog).every((d) => d.meals.length === 3 && d.hyd.length === 3 && d.steps > 0) && Object.values(DS.dayLog).some((d) => d.cardio.length) && DS.workoutHistory.length >= 9 && DS.metrics.weight.length === 30 && DS.metrics.bf.length === 30 && DS.metrics.sleep.length === 30);
+check('demo: today has eaten and planned meals plus hydration and cardio', DS.meals.length === 3 && DS.meals.some((m) => !m.eaten) && DS.hyd.log.length >= 4 && DS.cardio.length === 1);
+const lastPanel = DS.labs.results.filter((r) => r.reportId === 'lr_d3'), flagsSeen = new Set(lastPanel.map((r) => flagBiomarker(r.marker, r.value)));
+check('demo: three panels, 24 markers each, spanning dates', DS.labs.reports.length === 3 && DS.labs.results.length === 72 && new Set(DS.labs.reports.map((r) => r.date)).size === 3);
+check('demo: the latest panel shows Low, Normal, Optimal and High flags', ['low', 'normal', 'optimal', 'high'].every((f) => flagsSeen.has(f)));
+const ttSeries = DS.labs.results.filter((r) => r.marker === 'tt').sort((a, b) => a.date < b.date ? -1 : 1).map((r) => r.value);
+check('demo: bloodwork has a visible trend', ttSeries.length === 3 && ttSeries[0] < ttSeries[1] && ttSeries[1] < ttSeries[2] && flagBiomarker('tt', ttSeries[0]) === 'low');
+const upRep = DS.labs.reports.find((r) => r.fileId);
+await putDemoBlobs(Blobs);
+check('demo: an uploaded-report entry with a real PDF in the blob store', upRep.mime === 'application/pdf' && upRep.size > 400 && (await Blobs.has(DEMO_LAB_PDF_ID)) && demoLabPdfText().startsWith('%PDF-1.4') && demoLabPdfText().includes('%%EOF') && !(await putDemoBlobs(null)));
+const adh = weeklyAdherence();
+check('demo: weekly adherence is computed from real history', ['horm', 'workouts', 'cardio', 'nutrition', 'water', 'supplements'].every((k) => adh[k] !== null && adh[k] >= 0 && adh[k] <= 100) && adh.horm >= 70 && adh.days === 7);
+check('demo: a fresh demo shows the consent notice once; an existing acknowledgement is kept', buildDemoState(seed(), new Date()).consent.accepted === false && DS.consent.accepted === true);
+check('demo state survives a save and reload', (() => { const r = migrate(JSON.parse(JSON.stringify(S))); return r && r.items.length === 5 && r.labs.results.length === 72 && r.vials.length === 5; })());
+let renderErr = null;
+try {
+  [['today', null], ['protocol', 'schedule'], ['protocol', 'calc'], ['protocol', 'vials'], ['protocol', 'sites'], ['training', 'workout'], ['nutrition', 'track'], ['nutrition', 'meals'], ['nutrition', 'macros'], ['progress', 'overview'], ['progress', 'labs']].forEach(([tab, sub]) => { ui.view = null; ui.tab = tab; if (sub) ui.sub[tab] = sub; render(true); if (scr().length < 300) throw new Error('empty ' + tab + '/' + sub); });
+  ui.view = 'profile'; ui.pf = null; render(true); if (!scr().includes('Alex Morgan')) throw new Error('profile');
+} catch (e) { renderErr = e; }
+check('demo: every tab, sub-tab and the profile render with data', renderErr === null);
+ui.view = null; ui.tab = 'protocol'; ui.sub.protocol = 'vials'; render(true);
+check('demo: Vials tab lists all five with run-out info', ['HCG 5,000 IU', 'TB-500 10 mg', 'CJC-1295'].every((t) => scr().includes(t)));
+ui.sub.protocol = 'schedule'; render(true);
+check('demo: schedule shows the titration phase and the cycle week', scr().includes('Titration 2/3 · wk 2/2') && scr().includes('Cycle on wk 5/8'));
+ui.tab = 'progress'; ui.sub.progress = 'labs'; render(true);
+check('demo: Bloodwork lists the uploaded PDF report and flagged markers', scr().includes('Labcorp_Quarterly_Panel.pdf') && scr().includes('High') && scr().includes('Low') && scr().includes('Optimal'));
+fake('menu');
+check('menu offers Load demo data with a confirm tap', sheet().includes('Load demo data') && !sheet().includes('Exit demo'));
+fake('demoask');
+check('Load demo data asks for a second tap before replacing data', ui.demoArm === true && sheet().includes('Tap again to replace your data with demo data'));
+const before = S;
+fake('demoload');
+check('confirming rebuilds the demo dataset', S !== before && S.demo === true && ui.demoArm === false && !ui.sheet && S.items.length === 5);
+closeSheet();
+
 // zero-build deploy wiring
-check('index.html loads lib scripts before app.js', ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'app.js'].map((f) => html.indexOf('src="' + f + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])));
+check('index.html loads lib scripts before app.js', ['lib/storage.js', 'lib/mixer.js', 'lib/biomarkers.js', 'lib/export.js', 'lib/foodapi.js', 'lib/demo.js', 'app.js'].map((f) => html.indexOf('src="' + f + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])));
 check('Pages workflow publishes lib/', /cp[^\n]*\blib\b/.test(workflow));
 
 return results;

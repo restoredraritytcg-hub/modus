@@ -37,6 +37,8 @@ jobs:
           mkdir _site
           cp -r index.html styles.css app.js lib favicon.svg manifest.webmanifest _site/
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true   # try to enable Pages (workflow build) if it is off; needs a repo that can use Pages
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

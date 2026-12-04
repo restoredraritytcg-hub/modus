@@ -242,7 +242,19 @@ function migrate(s){
   return s;
 }
 function load(){return migrate(Store.load())}
-let S=load()||seed();
+/* ?demo=1 opens a fully populated demo (lib/demo.js). It runs on in-memory storage, so it can never touch real data. */
+const isDemoUrl=q=>/[?&]demo=1(&|$)/.test(q||'');
+const DEMO_MODE=(()=>{try{return typeof location!=='undefined'&&isDemoUrl(location.search)}catch(e){return false}})();
+if(DEMO_MODE){setStorageAdapter(createMemoryAdapter());setBlobStore(createMemoryBlobStore())}
+let S=DEMO_MODE?buildDemoState(seed(),new Date()):(load()||seed());
+if(DEMO_MODE)putDemoBlobs(Blobs);
+/* Replaces the current data with the demo dataset (onboarding button and menu). */
+function loadDemoData(){
+  const prevConsent=S&&S.consent&&S.consent.accepted?S.consent:null;
+  S=buildDemoState(seed(),new Date());if(prevConsent)S.consent=prevConsent; // keep an existing acknowledgement
+  ui.resetArm=false;ui.demoArm=false;ui.pf=null;ui.recon.syr=null;ui.sheet=null;
+  save();putDemoBlobs(Blobs);go('today');
+}
 function save(){Store.save(S)}
 /* Snapshot of a finished day, so adherence and exports work from real history. */
 function archiveDay(){
@@ -440,7 +452,7 @@ function reconCalc(){
 }
 
 /* ---------- screens ---------- */
-function hdr(title,o={}){return `<div class="hdr">${o.back?`<button class="ib" data-a="back" aria-label="Back">${ic('back')}</button>`:'<span></span>'}<h2>${title}</h2><div class="hr">${o.right||''}</div></div>`}
+function hdr(title,o={}){return `<div class="hdr">${o.back?`<button class="ib" data-a="back" aria-label="Back">${ic('back')}</button>`:(DEMO_MODE?'<span class="demochip">Demo</span>':'<span></span>')}<h2>${title}</h2><div class="hr">${o.right||''}</div></div>`}
 function segs(list){const cur=ui.sub[ui.tab];return `<div class="seg">${list.map(([v,l])=>`<button class="${v===cur?'on':''}" data-a="seg" data-v="${v}">${l}</button>`).join('')}</div>`}
 
 function tRow(icon,title,sub,o){
@@ -848,6 +860,7 @@ function obScreen(){
     <h1 style="font:700 32px/1.15 var(--disp);letter-spacing:.03em;margin:22px 0 10px">WELCOME TO<br>MODUS</h1>
     <p class="mut" style="max-width:280px;margin:0 0 8px">Add the hormones and peptides you're running and set your daily goals, so Today reflects your actual protocol from the first launch.</p></div>
     <button class="btn primary" data-a="obnext" style="margin-top:18px">Get started</button>
+    <button class="btn" data-a="demoload">Try the full demo</button>
     <button class="btn ghost" data-a="obskip">Skip and explore with sample data</button>`;
   }
   if(ob.step===1){
@@ -1004,8 +1017,8 @@ function sheetView(){
     case 'steps':t='Set steps';b=fld('f_steps','Steps today',S.steps.count,'number');f=`<button class="btn primary" data-a="savesteps">Save steps</button>`;break;
     case 'checkin':t='Check-in';sub='Fill in what you have. Blank fields stay as they are.';b=`<div class="grid2">${fldw('f_w',`Weight (${wtU()})`,'','number')}${fldw('f_bf','Body fat (%)','','number')}</div>${fldw('f_sl','Sleep last night (hours)','','number','placeholder="e.g. 7.5"')}`;f=`<button class="btn primary" data-a="savecheck">Save check-in</button>`;break;
     case 'ex':t='Add exercise';b=`<div class="chips" style="margin-top:12px">${Object.keys(DEFW).map(n=>`<button class="chip" data-a="addexn" data-n="${n}">${n}</button>`).join('')}</div>`+fld('f_ex','Or type your own','','text','placeholder="Exercise name"');f=`<button class="btn" data-a="addexc">Add custom exercise</button>`;break;
-    case 'menu':t='Modus';sub='Your data is saved on this device only. Modus is a self-tracking tool, not medical advice.';
-      b=`<div class="card" style="margin-top:14px">${[['profile','user','Profile & targets'],['export','download','Export data'],['labs','flask','Bloodwork'],['vials','vial','Vials & inventory'],['consent','shield','About & disclaimer']].map(([k,i,l])=>`<button class="mrow" ${k==='labs'?'data-a="goto" data-tab="progress" data-sub="labs"':k==='vials'?'data-a="goto" data-tab="protocol" data-sub="vials"':`data-a="${k}"`}>${ic(i,20)}<span>${esc(l)}</span>${ic('chev',16)}</button>`).join('')}</div>`;
+    case 'menu':t='Modus';sub=DEMO_MODE?'You’re viewing demo data. Nothing here is saved to a real log. Modus is a self-tracking tool, not medical advice.':'Your data is saved on this device only. Modus is a self-tracking tool, not medical advice.';
+      b=`<div class="card" style="margin-top:14px">${[['profile','user','Profile & targets'],['export','download','Export data'],['labs','flask','Bloodwork'],['vials','vial','Vials & inventory'],DEMO_MODE?['demoload','flask','Reload demo data']:['demoask','flask',ui.demoArm?'Tap again to replace your data with demo data':'Load demo data'],...(DEMO_MODE?[['demoexit','back','Exit demo']]:[]),['consent','shield','About & disclaimer']].map(([k,i,l])=>`<button class="mrow" ${k==='labs'?'data-a="goto" data-tab="progress" data-sub="labs"':k==='vials'?'data-a="goto" data-tab="protocol" data-sub="vials"':`data-a="${k}"`}>${ic(i,20)}<span>${esc(l)}</span>${ic('chev',16)}</button>`).join('')}</div>`;
       f=`<button class="btn" data-a="reonboard">${ic('syringe',18)} Redo compound &amp; goal setup</button><button class="btn ${ui.resetArm?'primary':'danger'}" data-a="reset">${ui.resetArm?'Tap again to reset everything':'Reset demo data'}</button>`;break;
   }
   el.innerHTML=`<div class="scrim" data-a="closesheet"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(t)}"><div class="grab"></div><h3>${esc(t)}</h3>${sub?`<p>${sub}</p>`:''}${b}<div class="sfoot">${f}</div></div></div>`;
@@ -1184,7 +1197,10 @@ function act(a,el,e){
     case 'pfpick':{if(!ui.pf)return;ui.pf[d.g]=d.v;if(d.g==='units'){render();return}el.parentElement.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===el));return}
     case 'pfrem':{if(!ui.pf)return;const R=ui.pf.reminders;R[d.k]=!R[d.k];if(el.setAttribute)el.setAttribute('aria-pressed',R[d.k]?'true':'false');const sw=el.querySelector&&el.querySelector('.sw');if(sw)sw.classList.toggle('on',R[d.k]);return}
     case 'saveprofile':{const r=saveProfileFromForm();if(r!==true){toast(r);return}save();ui.pf=null;render();toast('Profile saved · targets updated');return}
-    case 'menu':ui.resetArm=false;openSheet({type:'menu'});return;
+    case 'menu':ui.resetArm=false;ui.demoArm=false;openSheet({type:'menu'});return;
+    case 'demoask':ui.demoArm=!ui.demoArm;sheetView();return;
+    case 'demoload':loadDemoData();toast('Demo data loaded');return;
+    case 'demoexit':if(typeof location!=='undefined')location.href=location.pathname;return;
     case 'reset':if(!ui.resetArm){ui.resetArm=true;sheetView();return}
       ui.resetArm=false;S=seed();save();closeSheet();go('today');toast('Demo data reset');return;
     case 'closesheet':if(ui.sheet&&ui.sheet.type==='consent'&&!S.consent.accepted)return;if(e.target===el||d.force)closeSheet();return;
